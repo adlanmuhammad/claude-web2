@@ -36,10 +36,15 @@ glow = ('<filter id="dkGlow" x="-30%" y="-30%" width="160%" height="160%" color-
 # area hover = bentuk objek itu sendiri (bukan potongan kotak)
 def rr(x, y, w, h, r): return f'M{x+r} {y}H{x+w-r}A{r} {r} 0 0 1 {x+w} {y+r}V{y+h-r}A{r} {r} 0 0 1 {x+w-r} {y+h}H{x+r}A{r} {r} 0 0 1 {x} {y+h-r}V{y+r}A{r} {r} 0 0 1 {x+r} {y}Z'
 pins = ''.join(f'M{cx-12} {cy}a12 12 0 1 0 24 0a12 12 0 1 0-24 0Z' for cx in (98, 675) for cy in (11, 263))
-SHAPE = {"poster": rr(98, 11, 577.2, 252, 2) + pins,                    # seluruh papan poster, pin dikecualikan
+SHAPE = {"poster": rr(98, 11, 577.2, 252, 2),                    # seluruh papan poster, pin dikecualikan
          "komputer": rr(317.7, 395, 276.7, 183.2, 19.2) + 'M419.2 578.2H492.9V618H419.2Z',   # badan + leher, berhenti sebelum keyboard
          "hp": rr(625.9, 502.7, 61.9, 108, 8)}                          # hanya badan HP, tanpa holder
 hl = ''.join(f'<g class="dk-hl" data-k="{k}"><path fill-rule="evenodd" d="{d}" fill="#fff4e0" fill-opacity=".16" filter="url(#dkGlow)"/></g>' for k, d in SHAPE.items())
+# pin poster: sorotan (termasuk pendarnya) dipotong bersih di area pin, jadi pin tidak ikut menyala
+pinmask = ('<mask id="dkPinMask" maskUnits="userSpaceOnUse" x="0" y="0" width="773" height="300"><rect width="773" height="300" fill="#fff"/>'
+           + ''.join(f'<circle cx="{cx}" cy="{cy}" r="15" fill="#000"/>' for cx in (98, 675) for cy in (11, 263)) + '</mask>')
+hl = hl.replace('<g class="dk-hl" data-k="poster">', '<g class="dk-hl" data-k="poster" mask="url(#dkPinMask)">')
+clips += pinmask
 hl += '<g class="dk-hl" data-k="gantungan" filter="url(#dkGlow)"><g clip-path="url(#dkC_gantungan)"><use href="#dkArt"/></g></g>'
 R.update({"poster": [98, 11, 675, 263], "komputer": [317, 395, 595, 618], "hp": [625, 502, 688, 611]})
 # 4) siluet untuk lapisan cahaya (mask)
