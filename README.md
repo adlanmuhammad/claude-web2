@@ -1,5 +1,12 @@
 # Day Cycle Background
 
+> **Versi terbaru:** hero berisi ilustrasi ruang kerja interaktif di kiri dan jendela (tanpa tirai) di kanan.
+> Arahkan kursor ke **poster, komputer, handphone, atau gantungan kunci** untuk melihat tooltip; klik untuk membuka pop-up.
+> Tooltip dan isi pop-up masih teks dummy (menyusul). Warna semua objek mengikuti warna tembok di setiap suasana,
+> dan layar monitor serta HP memancarkan cahaya lembut di sore dan malam hari.
+>
+> Isi dummy pop-up diatur di objek `POP` dalam `<script>` `index.html`; teks tooltip ada di elemen `.dk-tip`.
+
 Background hero animasi **malam → pagi → siang → sore → malam**, dari 4 gambar ilustrasi jendela (sudah di-flip horizontal).
 
 | File | Isi |
@@ -24,7 +31,7 @@ Keempat ilustrasi punya bentuk yang identik, hanya warnanya yang berbeda. Jadi g
 
 Above the fold terdiri dari 3 lapisan:
 
-1. **Tembok = background hero (bukan SVG).** Warnanya `hsl(var(--dc-h) var(--dc-s) var(--dc-l))`. Saat suasana berganti, yang dianimasikan hanya tiga angka itu (hue, saturation, lightness). Angkanya didaftarkan dengan `@property` sehingga bertransisi sebagai angka.
+1. **Tembok digambar WebGL, satu shader dengan pemandangan.** Canvas WebGL selebar hero menggambar tembok dan pemandangan dalam satu clock, dengan interpolasi OKLab per piksel. Cahaya seolah masuk dari jendela: tembok dekat jendela berubah sedikit lebih dulu, dan sedikit setelah langit. Warnanya tetap token HSL yang sama (`data-walls`). Untuk first paint dan fallback tanpa WebGL, tembok memakai background CSS `hsl(var(--dc-h) var(--dc-s) var(--dc-l))`; transisi CSS-nya dimatikan saat WebGL aktif.
 
    | Suasana | `--dc-h` | `--dc-s` | `--dc-l` |
    |---|---|---|---|
