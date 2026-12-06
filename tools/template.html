@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#151b3b">
+<title>Day Cycle Background</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0}
+body{background:#0f1430;color:#eef1ff;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+
+/* =====================================================================
+   DAY-CYCLE BACKGROUND
+   - Tembok = background hero: hsl(var(--dc-h) var(--dc-s) var(--dc-l)). Transisi suasana hanya
+     menganimasikan 3 angka itu.
+   - Tirai, kusen, jendela = 1 SVG statis berwarna putih/hitam transparan di atas tembok,
+     sehingga otomatis mengikuti warna tembok.
+   - Pemandangan di luar jendela: SVG per suasana, dirender ke tekstur lalu diinterpolasi di GPU
+     (WebGL, ruang warna OKLab, per piksel, dengan "gelombang cahaya" dari cakrawala).
+     Fallback tanpa WebGL: crossfade opacity antar layer SVG.
+   - Bulan = layer terpisah yang di-mask ke area langit, jadi bisa "tenggelam"
+     di balik gunung lalu "terbit" lagi.
+   ===================================================================== */
+.daycycle{
+  /* Di layar sempit (stage lebih lebar dari layar): bagian stage yang dipertahankan.
+     .55 menaruh jendela di tengah layar. Di layar lebar stage selalu rata kanan. */
+  --dc-focus-x:.55;
+  position:relative;isolation:isolate;overflow:hidden;
+  height:100vh;height:100svh;                  /* tepat 1 layar: above the fold */
+  container-type:size;                         /* ilustrasi meja diukur relatif ke tinggi hero (cqh) */
+  background:{{WALL_FALLBACK}};
+}
+/* warna tembok sebagai satu variabel warna: objek di meja dicampur darinya (color-mix), jadi ikut
+   berubah halus bersama transisi suasana */
+@property --dc-wall{syntax:"<color>";inherits:true;initial-value:#141b43}
+.daycycle{transition:--dc-wall var(--dc-fade,9s) cubic-bezier(.37,0,.63,1)}
+.dc-bg{position:absolute;inset:0;z-index:-1;overflow:hidden;pointer-events:none;contain:strict;container-type:size}
+/* Tembok: hanya warna. Angka HSL didaftarkan dengan @property agar bisa dianimasikan sebagai angka,
+   dan inherits:false supaya perubahan tidak me-restyle elemen lain. */
+@property --dc-h{syntax:"<number>";inherits:false;initial-value:231}
+@property --dc-s{syntax:"<percentage>";inherits:false;initial-value:55%}
+@property --dc-l{syntax:"<percentage>";inherits:false;initial-value:17%}
+.dc-wall{position:absolute;inset:0;will-change:transform;
+  background-color:hsl(var(--dc-h) var(--dc-s) var(--dc-l));
+  transition:--dc-h var(--dc-fade) cubic-bezier(.37,0,.63,1),--dc-s var(--dc-fade) cubic-bezier(.37,0,.63,1),--dc-l var(--dc-fade) cubic-bezier(.37,0,.63,1)}
+{{WALL_CSS}}
+/* stage = jendela + tirai (artwork tanpa tembok & lantai). Tingginya selalu = tinggi hero, jadi
+   ujung bawah tirai = batas bawah section di semua ukuran layar. Rata kanan; di layar sempit
+   digeser agar jendela tetap di tengah (--dc-focus-x). */
+.dc-stage{position:absolute;top:0;bottom:0;aspect-ratio:{{STAGE_RATIO}};
+  height:100%;width:calc(100vh * {{STAGE_K}});
+  left:max(100vw - 100vh * {{STAGE_K}}, (100vw - 100vh * {{STAGE_K}}) * var(--dc-focus-x))}
+@supports (width:1cqw){
+  .dc-stage{width:calc(100cqh * {{STAGE_K}});
+    left:max(100cqw - 100cqh * {{STAGE_K}}, (100cqw - 100cqh * {{STAGE_K}}) * var(--dc-focus-x))}
+}
+.dc-room{position:absolute;inset:0;width:100%;height:100%;z-index:5;will-change:transform}
+/* WebGL: 1 canvas selebar hero menggambar TEMBOK + PEMANDANGAN dalam satu shader (satu clock,
+   interpolasi OKLab per piksel). Tersembunyi sampai siap; tanpa WebGL dipakai tembok CSS + crossfade SVG. */
+.dc-gl{position:absolute;inset:0;width:100%;height:100%;display:block;visibility:hidden}
+.dc-gl.is-on{visibility:visible}
+.dc-glbox{position:absolute;pointer-events:none}          /* penanda posisi kaca untuk shader */
+.daycycle.is-gl .dc-wall{transition:none}                  /* tembok CSS tertutup canvas: tak perlu animasi */
+.dc-defs{position:absolute;width:0;height:0;overflow:hidden}
+.dc-scene{position:absolute;inset:0;width:100%;height:100%;will-change:opacity}
+.dc-scene.is-off,.dc-moonzone.is-off,.dc-stars.is-off,.dc-birds.is-off{display:none}
+
+/* bulan: hanya tampak di area langit (mask), sehingga bisa terbenam di balik gunung */
+/* burung: 3 siluet elang terbang kanan -> kiri. Kepak sayap = sprite 14 frame (vektor) yang
+   digeser dengan transform + steps(), jadi tetap jalan di compositor tanpa repaint */
+/* Warna pendukung ikut suasana. Aksen & scrim teks di-key ke data-ambient (diganti di AWAL transisi)
+   dan transisinya dipasang di elemen kecil itu sendiri, jadi tidak ada restyle/repaint seluruh halaman.
+   Warna burung di-key ke data-scene: berganti saat suasana selesai, ketika burung sudah keluar jendela. */
+.daycycle{--dc-fade:9s;--dc-bird:#080c22;--dc-accent:#ffe9a6}
+.daycycle[data-scene="pagi"]{--dc-bird:#4b3347}
+.daycycle[data-scene="siang"]{--dc-bird:#243d57}
+.daycycle[data-scene="sore"]{--dc-bird:#1d1830}
+.daycycle[data-ambient="pagi"]{--dc-accent:#ffc58f}
+.daycycle[data-ambient="siang"]{--dc-accent:#8fdcff}
+.daycycle[data-ambient="sore"]{--dc-accent:#ff9f6e}
+.dc-birds{position:absolute;z-index:4;
+  -webkit-mask-image:var(--dc-mask);mask-image:var(--dc-mask);
+  -webkit-mask-size:100% 100%;mask-size:100% 100%;
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.dc-bird{position:absolute;aspect-ratio:{{BIRD_RATIO}};overflow:hidden;color:var(--dc-bird);will-change:transform}
+.dc-bird svg{display:block;width:{{BIRD_STRIP_W}};height:100%;will-change:transform;
+  animation:dc-flap var(--flap,.9s) var(--flap-delay,0s) steps({{BIRD_STEPS}}) infinite}
+@keyframes dc-flap{to{transform:translateX(-100%)}}
+.daycycle.is-paused .dc-bird svg{animation-play-state:paused}
+
+.dc-moonzone{position:absolute;z-index:3;
+  -webkit-mask-image:var(--dc-mask);mask-image:var(--dc-mask);
+  -webkit-mask-size:100% 100%;mask-size:100% 100%;
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.dc-moon{position:absolute;will-change:transform}
+.dc-moon svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.dc-moon-glow{will-change:opacity}
+
+/* bintang berkelip (sisanya statis di layer malam) */
+.dc-stars{position:absolute;inset:0;z-index:3;will-change:opacity;{{STARS_CLIP}}}
+.dc-stars i{position:absolute;aspect-ratio:1;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-6 -6 12 12'%3E%3Cpath fill='%23fff' d='M0-6C.8-1 1-.8 6 0C1 .8.8 1 0 6C-.8 1-1 .8-6 0C-1-.8-.8-1 0-6z'/%3E%3C/svg%3E") center/contain no-repeat;
+  animation:dc-twinkle 3.4s ease-in-out infinite}
+@keyframes dc-twinkle{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.3;transform:scale(.55)}}
+.daycycle.is-paused .dc-stars i{animation-play-state:paused}
+
+@media (prefers-reduced-motion:reduce){
+  .dc-stars i{animation:none}
+}
+
+/* =====================================================================
+   ILUSTRASI MEJA (kolom kiri) — SVG inline, interaktif
+   ===================================================================== */
+.dk{--sl:max(100cqw - 100cqh * {{STAGE_K}}, (100cqw - 100cqh * {{STAGE_K}}) * var(--dc-focus-x));   /* tepi kiri stage */
+  --gl:calc(var(--sl) + 100cqh * {{STAGE_K}} * .28818);                                      /* tepi kiri kaca */
+  --w:min(81.55cqh, var(--gl) * .94);
+  position:absolute;z-index:1;width:var(--w);aspect-ratio:{{DESK_RATIO}};
+  left:calc((var(--gl) - var(--w)) / 2);
+  top:calc(77.5cqh - var(--w) * .8254);        /* permukaan meja sejajar kusen bawah jendela */
+  isolation:isolate}
+/* layar portrait: jendela di atas, meja di bawahnya */
+@media (max-aspect-ratio:1/1){
+  .dc-stage{top:0;bottom:auto;height:56cqh;width:calc(56cqh * {{STAGE_K}});left:calc(50cqw - 56cqh * {{STAGE_K}} * .554)}
+  .dk{--w:min(94cqw, 56cqh);left:calc((100cqw - var(--w)) / 2);top:calc(47cqh - var(--w) * .0103)}
+}
+/* will-change: ilustrasi = layer GPU sendiri, hasil filter bayangan di-cache (tidak dihitung ulang
+   saat canvas WebGL di belakangnya berubah) */
+.dk-art{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible;will-change:transform;
+}
+{{DESK_CSS}}
+/* cahaya dari jendela per suasana (soft-light, hanya di atas objek) */
+.dk-light{position:absolute;inset:0;pointer-events:none;mix-blend-mode:soft-light;opacity:0;will-change:opacity;
+  -webkit-mask:url("{{DESK_MASK}}") 0 0/100% 100% no-repeat;mask:url("{{DESK_MASK}}") 0 0/100% 100% no-repeat;
+  transition:opacity var(--dc-fade,9s) cubic-bezier(.37,0,.63,1)}
+.dk-light[data-l="pagi"]{background:linear-gradient(180deg,rgba(255,226,206,.35),rgba(255,226,206,0) 30%),linear-gradient(100deg,rgba(120,100,190,.25),rgba(160,130,190,.05) 45%,rgba(255,200,160,.65))}
+.dk-light[data-l="siang"]{background:linear-gradient(180deg,rgba(255,255,255,.22),rgba(255,255,255,0) 30%),linear-gradient(100deg,rgba(110,130,200,.18),rgba(200,230,255,.5))}
+.dk-light[data-l="sore"]{background:linear-gradient(180deg,rgba(255,170,140,.2),rgba(255,170,140,0) 30%),linear-gradient(100deg,rgba(80,60,130,.3),rgba(150,100,150,.05) 45%,rgba(255,150,110,.55))}
+.dk-light[data-l="malam"]{background:linear-gradient(100deg,rgba(30,40,110,.35),rgba(60,70,150,.1) 50%,rgba(150,170,255,.3))}
+.daycycle[data-ambient="pagi"] .dk-light[data-l="pagi"],.daycycle[data-ambient="siang"] .dk-light[data-l="siang"],
+.daycycle[data-ambient="sore"] .dk-light[data-l="sore"],.daycycle[data-ambient="malam"] .dk-light[data-l="malam"]{opacity:1}
+/* cahaya lembut dari layar monitor & HP: sore & malam */
+.dk-art .screenglow{opacity:0;transition:opacity var(--dc-fade,9s) cubic-bezier(.37,0,.63,1)}
+.daycycle[data-ambient="sore"] .dk-art .screenglow{opacity:.6}
+.daycycle[data-ambient="malam"] .dk-art .screenglow{opacity:1}
+/* hover: objek menyala mengikuti bentuknya + tooltip */
+.dk-hl{display:none;pointer-events:none}
+.dk[data-hover="poster"] .dk-hl[data-k="poster"],.dk[data-hover="komputer"] .dk-hl[data-k="komputer"],
+.dk[data-hover="hp"] .dk-hl[data-k="hp"],.dk[data-hover="gantungan"] .dk-hl[data-k="gantungan"]{display:inline}
+.dk-hot{position:absolute;z-index:2;margin:0;padding:0;border:0;background:none;cursor:pointer;border-radius:6px;-webkit-tap-highlight-color:transparent}
+.dk-hot:focus-visible{outline:2px solid #ffe9a6;outline-offset:4px}
+.dk-tip{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translate(-50%,4px);white-space:nowrap;padding:.5rem .8rem;border-radius:.6rem;
+  background:rgba(18,16,40,.92);color:#f1efff;font:500 13px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:left;
+  box-shadow:0 6px 24px rgba(0,0,0,.35);opacity:0;visibility:hidden;transition:opacity .18s,transform .18s,visibility .18s;pointer-events:none}
+.dk-tip small{display:block;color:#b9b3dd;font-weight:400;margin-top:2px}
+.dk-tip::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:6px solid transparent;border-top-color:rgba(18,16,40,.92)}
+.dk-hot:hover .dk-tip,.dk-hot:focus-visible .dk-tip{opacity:1;visibility:visible;transform:translate(-50%,0)}
+/* pop-up (konten menyusul) */
+.dk-pop{width:min(520px,calc(100vw - 32px));border:0;padding:28px 30px;border-radius:18px;background:#fbf8ff;color:#1d1830;
+  box-shadow:0 30px 80px rgba(0,0,0,.45);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.dk-pop::backdrop{background:rgba(10,8,28,.55);backdrop-filter:blur(3px)}
+.dk-pop[open]{animation:dk-in .22s cubic-bezier(.2,.8,.3,1)}
+@keyframes dk-in{from{opacity:0;transform:translateY(10px) scale(.98)}}
+.dk-pop h2{margin:0 0 .4rem;font-size:1.4rem;line-height:1.25}
+.dk-pop .eb{margin:0 0 .6rem;font-size:.75rem;letter-spacing:.12em;text-transform:uppercase;color:#7a6fa8}
+.dk-pop p{margin:.2rem 0 1rem;color:#4b4466}
+.dk-pop .x{position:absolute;top:14px;right:16px;width:34px;height:34px;border-radius:50%;border:0;background:#ece7fb;font-size:18px;line-height:1;color:#3a3160;cursor:pointer}
+.dk-pop .btn{display:inline-block;padding:.65rem 1.1rem;border-radius:999px;background:#2c2445;color:#fff;font-weight:600;font-size:.9rem;text-decoration:none}
+/* keterangan versi (diisi otomatis saat build dari riwayat git) */
+.dc-version{position:absolute;z-index:2;left:16px;bottom:max(10px,env(safe-area-inset-bottom));margin:0;font-size:.72rem;letter-spacing:.03em;color:#c9cdee;opacity:.7}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+@media (prefers-reduced-motion:reduce){.dk-tip,.dk-pop[open]{transition:none;animation:none}}
+.next{padding:4rem clamp(1.5rem,6vw,6rem);max-width:48rem}
+.next h2{margin-top:0}
+.next p{color:#b8c0e6}
+</style>
+</head>
+<body>
+
+<section class="daycycle" data-daycycle data-hold="3000" data-fade="9000" data-scene="malam" data-ambient="malam" aria-label="Hero">
+  <div class="dc-bg" aria-hidden="true">
+    <div class="dc-wall"></div>
+    <canvas class="dc-gl" data-vb="{{GL_VB}}" data-horizon="{{GL_HORIZON}}" data-walls="{{GL_WALLS}}"></canvas>
+    {{DEFS}}
+    <div class="dc-stage">
+      {{SCENES}}
+      <div class="dc-glbox" style="{{GL_STYLE}}"></div>
+      <div class="dc-moonzone" style="{{ZONE_STYLE}};--dc-mask:url(&quot;{{MASK}}&quot;)">
+        <div class="dc-moon" style="{{MOON_STYLE}}">{{MOON_GLOW}}{{MOON_BODY}}</div>
+      </div>
+      <div class="dc-stars">{{TWINKLE}}</div>
+      <div class="dc-birds is-off" style="{{BIRD_ZONE}};--dc-mask:url(&quot;{{BIRD_MASK}}&quot;)">{{BIRDS}}</div>
+      {{ROOM}}
+    </div>
+  </div>
+
+  <h1 class="sr-only">Ruang kerja</h1>
+  <div class="dk" data-hover="">
+    {{DESK_SVG}}
+    <div class="dk-light" data-l="pagi"></div><div class="dk-light" data-l="siang"></div><div class="dk-light" data-l="sore"></div><div class="dk-light" data-l="malam"></div>
+    <button class="dk-hot" type="button" data-k="poster" aria-haspopup="dialog" style="{{HOT_POSTER}}"><span class="dk-tip" role="tooltip">Poster<small>Teks tooltip menyusul</small></span></button>
+    <button class="dk-hot" type="button" data-k="komputer" aria-haspopup="dialog" style="{{HOT_KOMPUTER}}"><span class="dk-tip" role="tooltip">Komputer<small>Teks tooltip menyusul</small></span></button>
+    <button class="dk-hot" type="button" data-k="hp" aria-haspopup="dialog" style="{{HOT_HP}}"><span class="dk-tip" role="tooltip">Handphone<small>Teks tooltip menyusul</small></span></button>
+    <button class="dk-hot" type="button" data-k="gantungan" aria-haspopup="dialog" style="{{HOT_GANTUNGAN}}"><span class="dk-tip" role="tooltip">Gantungan kunci<small>Teks tooltip menyusul</small></span></button>
+  </div>
+  <p class="dc-version">Versi {{VERSION}} · diperbarui {{VERSION_DATE}}</p>
+  <dialog class="dk-pop" aria-labelledby="dk-pop-title">
+    <button class="x" type="button" aria-label="Tutup">×</button>
+    <p class="eb" data-pop="eb"></p>
+    <h2 id="dk-pop-title" data-pop="title"></h2>
+    <p data-pop="body"></p>
+    <p data-pop="body2"></p>
+    <a class="btn" href="#lanjut" data-pop="cta">Lihat detail</a>
+  </dialog>
+</section>
+
+<section class="next" id="lanjut">
+  <h2>Konten berikutnya</h2>
+  <p>Background di atas hanya menempati satu layar penuh (above the fold) di semua perangkat. Animasinya otomatis berhenti saat area ini di-scroll keluar layar atau tab tidak aktif, jadi tidak membebani CPU/GPU.</p>
+</section>
+
+<script>
+/* Day-cycle orchestrator (~2 KB). Tanpa JS: scene malam tampil statis. */
+(function () {
+  var root = document.querySelector('[data-daycycle]');
+  if (!root || !Element.prototype.animate) return;
+  var q = function (s) { return root.querySelector(s); };
+  var scenes = [].slice.call(root.querySelectorAll('.dc-scene'));
+  var zone = q('.dc-moonzone'), moon = q('.dc-moon'), glow = q('.dc-moon-glow'), stars = q('.dc-stars');
+  var flock = q('.dc-birds'), birds = [].slice.call(root.querySelectorAll('.dc-bird'));
+  var label = q('[data-dc-label]');
+  var NAMES = ['malam', 'pagi', 'siang', 'sore'];
+  var LABELS = ['Malam', 'Pagi', 'Siang', 'Sore'];
+  var HOLD = +root.dataset.hold || 3000;           // lama tiap suasana diam (ms)
+  var FADE = +root.dataset.fade || 9000;           // lama transisi (ms)
+  var EASE = 'cubic-bezier(.37,0,.63,1)';     // ease-in-out sine: perubahan warna lebih landai
+  // Lintasan bulan: setengah lingkaran dari kiri ke kanan. Bulan diputar mengelilingi titik
+  // pusat busur (ARC_X/ARC_Y, relatif ke kotak bulan) lalu diputar balik agar sabitnya tetap tegak.
+  // Sudut relatif ke posisi bulan malam; negatif = kiri, positif = kanan.
+  var ARC_X = '{{ARC_X}}', ARC_Y = '{{ARC_Y}}';
+  var RISE = {{RISE_DEG}};                         // titik muncul (tersembunyi di balik gunung kiri)
+  var SET = {{SET_DEG}};                           // titik tenggelam (di balik gunung kanan)
+  var DRIFT = SET * HOLD / (HOLD + FADE);          // posisi akhir saat malam diam -> kecepatan konstan
+  function arc(deg) {
+    return 'translate(' + ARC_X + ',' + ARC_Y + ') rotate(' + deg + 'deg) translate(-' + ARC_X + ',-' + ARC_Y + ') rotate(' + (-deg) + 'deg)';
+  }
+  var FLY = Math.min(+root.dataset.fly || 6000, HOLD + FADE);   // lama burung melintas (ms)
+  var flights = 0;
+  var cur = 0, live = [], paused = false, inView = true;
+  var timer = 0, tLeft = 0, tStart = 0, tDone = null;
+
+  root.style.setProperty('--dc-fade', FADE + 'ms');
+  function show(el, on) { el.classList.toggle('is-off', !on); }
+  function announce() {
+    root.dataset.scene = NAMES[cur]; root.dataset.ambient = NAMES[cur];
+    if (label) label.textContent = LABELS[cur];
+    root.dispatchEvent(new CustomEvent('daycycle:change', { detail: { index: cur, name: NAMES[cur] } }));
+  }
+  function jump(i) {                                // tampilkan 1 suasana tanpa animasi
+    cur = i;
+    scenes.forEach(function (s, k) { show(s, k === i); s.style.opacity = ''; s.style.zIndex = ''; });
+    show(zone, i === 0); show(stars, i === 0);
+    moon.style.transform = ''; glow.style.opacity = ''; stars.style.opacity = '';
+    announce();
+  }
+  function clockScene() {
+    var h = new Date().getHours();
+    return h >= 5 && h < 11 ? 1 : h >= 11 && h < 15 ? 2 : h >= 15 && h < 18 ? 3 : 0;
+  }
+
+  // ---- timer yang bisa di-pause
+  function arm() { tStart = performance.now(); timer = setTimeout(function () { var r = tDone; tDone = null; if (r) r(); }, tLeft); }
+  function wait(ms) { return new Promise(function (res) { tDone = res; tLeft = ms; if (!paused) arm(); }); }
+
+  // ---- animasi WAAPI (opacity/transform => jalan di compositor thread)
+  function anim(el, frames, opt) {
+    var o = { duration: FADE, easing: EASE, fill: 'forwards' };
+    for (var k in opt) o[k] = opt[k];
+    var a = el.animate(frames, o);
+    live.push(a);
+    if (paused) a.pause();
+    return a.finished.then(function () {
+      try { a.commitStyles(); } catch (e) {}
+      a.cancel();
+      live.splice(live.indexOf(a) >>> 0, 1);
+    }, function () {});
+  }
+  function frames2() { return new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); }); }
+
+
+  // ================= WebGL: interpolasi warna per piksel (OKLab) =================
+  // Tiap SVG suasana dirender sekali ke tekstur. Saat transisi, shader mencampur 2 tekstur di ruang
+  // warna OKLab dengan waktu berbeda per piksel (gelombang cahaya), plus dithering anti-banding.
+  // Hanya menggambar saat transisi; saat diam GPU tidak bekerja.
+  var GL = null;
+  // arah gelombang per transisi (dari suasana i): 1 = dari cakrawala, 0 = dari atas langit
+  var WAVE = [1, 0, 1, 0], SPREAD = .45;
+  function makeGL() {
+    var cv = q('.dc-gl'), box = q('.dc-glbox');
+    if (!cv || !box || !window.WebGLRenderingContext) return null;
+    var gl = cv.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false });
+    if (!gl) return null;
+    var VS = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+    var FS = [
+      'precision highp float;uniform sampler2D A,B;uniform float P,M,H,S,SW,LAG;',
+      'uniform vec2 R;uniform vec4 G;uniform vec3 WA,WB,WAs,WBs;',   // R canvas px, G kotak kaca (px), WA/WB tembok OKLab, WAs/WBs tembok sRGB
+      'vec3 lin(vec3 c){return c*c;}vec3 srgb(vec3 c){return sqrt(clamp(c,0.,1.));}',
+      'vec3 lab(vec3 c){vec3 l=mat3(.4122214708,.2119034982,.0883024619,.5363325363,.6806995451,.2817188376,.0514459929,.1073969566,.6299787005)*c;',
+      ' l=pow(max(l,0.),vec3(1./3.));return mat3(.2104542553,1.9779984951,.0259040371,.7936177850,-2.4285922050,.7827717662,-.0040720468,.4505937099,-.8086757660)*l;}',
+      'vec3 unlab(vec3 L){vec3 l=mat3(1.,1.,1.,.3963377774,-.1055613458,-.0894841775,.2158037573,-.0638541728,-1.2914855480)*L;l=l*l*l;',
+      ' return mat3(4.0767416621,-1.2684380046,-.0041960863,-3.3077115913,2.6097574011,-.7034186147,.2309699292,-.3413193965,1.7076147010)*l;}',
+      'void main(){vec2 px=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y);',
+      // --- tembok: cahaya masuk dari jendela -> dekat jendela berubah lebih dulu, sedikit setelah langit
+      ' float d=clamp(length(px-(G.xy+G.zw*.5))/length(R),0.,1.);',
+      ' float tw=clamp(P*(1.+SW+LAG)-LAG-SW*d,0.,1.);tw=tw*tw*(3.-2.*tw);',
+      ' vec3 wall=tw<=0.?WAs:tw>=1.?WBs:srgb(unlab(mix(WA,WB,tw)));',
+      // --- pemandangan di dalam kotak kaca
+      ' vec2 v=(px-G.xy)/G.zw;vec3 c=wall;',
+      ' if(v.x>=0.&&v.y>=0.&&v.x<=1.&&v.y<=1.){vec4 a=texture2D(A,v),b=texture2D(B,v);',
+      '  float o=M>.5?S*clamp(abs(v.y-H)/max(H,1.-H),0.,1.):S*v.y;',
+      '  float t=clamp(P*(1.+S)-o,0.,1.);t=t*t*(3.-2.*t);',
+      '  vec3 vc;float al;',
+      '  if(t<=0.){vc=a.rgb;al=a.a;}else if(t>=1.){vc=b.rgb;al=b.a;}',
+      '  else{vc=srgb(unlab(mix(lab(lin(a.rgb)),lab(lin(b.rgb)),t)));al=mix(a.a,b.a,t);}',
+      '  c=mix(wall,vc,al);}',                                           // komposit pemandangan di atas tembok
+      ' c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;',   // dithering
+      ' gl_FragColor=vec4(c,1.);}'
+    ].join('\n');
+    function sh(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null; }
+    var vs = sh(gl.VERTEX_SHADER, VS), fs = sh(gl.FRAGMENT_SHADER, FS);
+    if (!vs || !fs) return null;
+    var pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
+    gl.useProgram(pr);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    var loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    var U = {}; ['A', 'B', 'P', 'M', 'H', 'S', 'SW', 'LAG', 'R', 'G', 'WA', 'WB', 'WAs', 'WBs'].forEach(function (n) { U[n] = gl.getUniformLocation(pr, n); });
+    gl.uniform1i(U.A, 0); gl.uniform1i(U.B, 1); gl.uniform1f(U.H, +cv.dataset.horizon || .6);
+    gl.uniform1f(U.S, SPREAD); gl.uniform1f(U.SW, .35); gl.uniform1f(U.LAG, .12);
+
+    // warna tembok: token HSL yang sama dengan CSS -> sRGB & OKLab
+    function hsl2rgb(h, s, l) {
+      s /= 100; l /= 100; var a = s * Math.min(l, 1 - l);
+      function f(n) { var k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }
+      return [f(0), f(8), f(4)];
+    }
+    function oklab(c) {
+      var r = c[0] * c[0], g = c[1] * c[1], b = c[2] * c[2];     // linearisasi sama dengan shader
+      var l = Math.cbrt(.4122214708 * r + .5363325363 * g + .0514459929 * b),
+          m = Math.cbrt(.2119034982 * r + .6806995451 * g + .1073969566 * b),
+          s = Math.cbrt(.0883024619 * r + .2817188376 * g + .6299787005 * b);
+      return [.2104542553 * l + .7936177850 * m - .0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + .4505937099 * s, .0259040371 * l + .7827717662 * m - .8086757660 * s];
+    }
+    var walls = cv.dataset.walls.split(',').map(function (w) { var v = w.trim().split(' ').map(Number), rgb = hsl2rgb(v[0], v[1], v[2]); return { rgb: rgb, lab: oklab(rgb) }; });
+
+    var tex = [null, null, null, null], TW = 0, TH = 0, gen = 0, last = [0, 0, 0, 0], lost = false, scale = 1;
+    var defs = q('.dc-defs').innerHTML, vb = cv.dataset.vb;
+    var api = { ready: false, cv: cv, lost: function () { return lost; } };
+
+    function raster(i, w, h) {               // SVG pemandangan -> gambar seukuran kotak kaca
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + vb + '" width="' + w + '" height="' + h +
+                '" preserveAspectRatio="none">' + defs + scenes[i].innerHTML + '</svg>';
+      return new Promise(function (res, rej) {
+        var img = new Image(), url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+        img.onload = function () { URL.revokeObjectURL(url); res(img); };
+        img.onerror = function () { URL.revokeObjectURL(url); rej(); };
+        img.width = w; img.height = h; img.src = url;
+      });
+    }
+    function upload(i, img) {
+      var t = tex[i] || gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      tex[i] = t;
+    }
+    function draw(a, b, p, m) {
+      last = [a, b, p, m];
+      if (lost || !tex[a] || !tex[b]) return;
+      var cr = cv.getBoundingClientRect(), br = box.getBoundingClientRect(), k = cv.width / (cr.width || 1);
+      gl.viewport(0, 0, cv.width, cv.height);
+      gl.uniform2f(U.R, cv.width, cv.height);
+      gl.uniform4f(U.G, (br.left - cr.left) * k, (br.top - cr.top) * k, br.width * k, br.height * k);
+      gl.uniform3fv(U.WA, walls[a].lab); gl.uniform3fv(U.WB, walls[b].lab);
+      gl.uniform3fv(U.WAs, walls[a].rgb); gl.uniform3fv(U.WBs, walls[b].rgb);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex[a]);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tex[b]);
+      gl.uniform1f(U.P, p); gl.uniform1f(U.M, m);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    function dpr() { return Math.min(window.devicePixelRatio || 1, 2); }
+    function setScale(s) {                    // resolusi canvas (tekstur tidak di-raster ulang)
+      scale = s;
+      var r = cv.getBoundingClientRect(), d = dpr() * s;
+      cv.width = Math.max(1, Math.round(r.width * d)); cv.height = Math.max(1, Math.round(r.height * d));
+      draw.apply(null, last);
+    }
+    function resize() {
+      setScale(scale);                        // canvas = ukuran hero x DPR
+      var r = box.getBoundingClientRect(), d = dpr();
+      var w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d));
+      if (w === TW && h === TH) return Promise.resolve();
+      TW = w; TH = h;
+      var g = ++gen;                          // tekstur = ukuran kotak kaca x DPR (tetap tajam)
+      return [0, 1, 2, 3].reduce(function (pr, i) {
+        return pr.then(function () { return g === gen ? raster(i, w, h).then(function (img) { if (g === gen && !lost) upload(i, img); }) : 0; });
+      }, Promise.resolve()).then(function () { if (g === gen) draw.apply(null, last); });
+    }
+    cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); lost = true; api.ready = false; fallback(); });
+    var rt = 0;
+    if ('ResizeObserver' in window) new ResizeObserver(function () { clearTimeout(rt); rt = setTimeout(resize, 150); }).observe(cv);
+
+    api.init = function () { return resize().then(function () { if (!lost && tex.every(Boolean)) api.ready = true; return api.ready; }); };
+    api.draw = draw;
+    api.run = function (a, b, ms) {           // transisi a -> b; menghormati pause
+      var m = WAVE[a], el = 0, t0 = performance.now(), n = 0, slow = 0;
+      return new Promise(function (res) {
+        (function f(now) {
+          if (lost) return res();
+          var dt = now - t0;
+          if (!paused) el += dt;
+          t0 = now;
+          // perangkat lambat: turunkan resolusi canvas selama transisi (1 -> .7 -> .5 -> .35), kembali penuh saat diam
+          if (!paused && n++ > 1 && dt > 20) { if (++slow > 1 && scale > .35) { setScale(scale > .75 ? .7 : scale > .55 ? .5 : .35); slow = 0; } } else slow = 0;
+          var p = Math.min(el / ms, 1);
+          draw(a, b, .5 - .5 * Math.cos(Math.PI * p), m);
+          if (p < 1) requestAnimationFrame(f);
+          else { if (scale !== 1) setScale(1); draw(b, b, 0, 0); res(); }
+        })(t0);
+      });
+    };
+    return api;
+  }
+  var busy = false, glPending = false;
+  function fallback() {                       // WebGL hilang: kembali ke layer SVG
+    GL = null; var cv = q('.dc-gl'); if (cv) cv.classList.remove('is-on');
+    root.classList.remove('is-gl');
+    if (!busy) scenes.forEach(function (s, k) { show(s, k === cur); s.style.opacity = ''; s.style.zIndex = ''; });
+  }
+  function enableGL() {                       // ganti dari SVG ke canvas (hanya saat suasana diam)
+    if (busy) { glPending = true; return; }
+    glPending = false;
+    GL.draw(cur, cur, 0, 0);
+    GL.cv.classList.add('is-on'); root.classList.add('is-gl');
+    requestAnimationFrame(function () { if (GL) scenes.forEach(function (s) { show(s, false); }); });
+  }
+
+  function step() {
+    var from = scenes[cur], ni = (cur + 1) % scenes.length, to = scenes[ni];
+    var jobs, useGL = !!(GL && GL.ready);
+    busy = true;
+    root.dataset.ambient = NAMES[ni];                                  // warna pendukung mulai bergeser bersama transisi
+    if (!useGL) {
+      from.style.zIndex = 1;
+      to.style.zIndex = 2; to.style.opacity = 0; show(to, true);     // layer baru masuk, masih transparan
+    }
+    if (ni === 0) {                                                    // sore -> malam: bulan muncul dari kiri
+      moon.style.transform = arc(RISE); glow.style.opacity = 0; stars.style.opacity = 0;
+      show(zone, true); show(stars, true);
+    }
+    return frames2().then(function () {                               // beri waktu raster sebelum fade
+      jobs = [useGL ? GL.run(cur, ni, FADE) : anim(to, [{ opacity: 0 }, { opacity: 1 }])];
+      if (cur === 0) {                                                 // malam -> pagi: bulan tenggelam ke kanan
+        jobs.push(
+          anim(moon, [{ transform: arc(DRIFT) }, { transform: arc(SET) }], { easing: 'linear' }),
+          anim(glow, [{ opacity: 1 }, { opacity: 0 }]),
+          anim(stars, [{ opacity: 1 }, { opacity: 0 }])
+        );
+      } else if (ni === 0) {
+        jobs.push(
+          anim(moon, [{ transform: arc(RISE) }, { transform: arc(0) }], { easing: 'linear' }),
+          anim(glow, [{ opacity: 0 }, { opacity: 1 }], { delay: FADE * .2, duration: FADE * .8 }),
+          anim(stars, [{ opacity: 0 }, { opacity: 1 }])
+        );
+      }
+      return Promise.all(jobs);
+    }).then(function () {
+      if (!useGL) { show(from, false); from.style.zIndex = ''; from.style.opacity = ''; }
+      else if (!GL) scenes.forEach(function (s, k) { show(s, k === ni); });   // WebGL hilang di tengah transisi
+      if (cur === 0) { show(zone, false); show(stars, false); }
+      cur = ni; busy = false;
+      announce();
+      if (glPending && GL) enableGL();
+    });
+  }
+
+  function setPaused(p) {
+    if (p === paused) return;
+    paused = p;
+    root.classList.toggle('is-paused', p);
+    live.forEach(function (a) { if (a.playState !== 'finished' && a.playState !== 'idle') p ? a.pause() : a.play(); });
+    if (tDone) { if (p) { clearTimeout(timer); tLeft = Math.max(0, tLeft - (performance.now() - tStart)); } else arm(); }
+  }
+  function update() { setPaused(!inView || document.hidden); }
+
+  // ---- ilustrasi meja: hover (highlight + tooltip) & pop-up. Konten masih dummy (menyusul).
+  (function () {
+    var desk = q('.dk'), pop = root.querySelector('.dk-pop');
+    if (!desk || !pop) return;
+    var POP = {
+      poster: ['Poster', 'Judul pop-up poster (menyusul)'],
+      komputer: ['Komputer', 'Judul pop-up komputer (menyusul)'],
+      hp: ['Handphone', 'Judul pop-up handphone (menyusul)'],
+      gantungan: ['Gantungan kunci', 'Judul pop-up gantungan kunci (menyusul)']
+    };
+    var set = function (k) { desk.dataset.hover = k || ''; };
+    [].forEach.call(desk.querySelectorAll('.dk-hot'), function (b) {
+      var k = b.dataset.k;
+      b.addEventListener('pointerenter', function () { set(k); });
+      b.addEventListener('pointerleave', function () { set(''); });
+      b.addEventListener('focus', function () { set(k); });
+      b.addEventListener('blur', function () { set(''); });
+      b.addEventListener('click', function () {
+        var c = POP[k];
+        pop.querySelector('[data-pop="eb"]').textContent = c[0];
+        pop.querySelector('[data-pop="title"]').textContent = c[1];
+        pop.querySelector('[data-pop="body"]').textContent = 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Konten untuk ' + c[0].toLowerCase() + ' akan diisi kemudian: deskripsi, gambar, atau tautan proyek.';
+        pop.querySelector('[data-pop="body2"]').textContent = 'Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.';
+        if (pop.showModal) pop.showModal(); else pop.setAttribute('open', '');
+      });
+    });
+    var close = function () { if (pop.close) pop.close(); else pop.removeAttribute('open'); };
+    pop.querySelector('.x').addEventListener('click', close);
+    pop.addEventListener('click', function (e) { if (e.target === pop) close(); });   // klik di luar kotak
+  })();
+
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { jump(clockScene()); return; }
+  if (root.dataset.start === 'clock') jump(clockScene()); else announce();
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(function (e) { inView = e[0].isIntersecting; update(); }).observe(root);
+  }
+  document.addEventListener('visibilitychange', update);
+  // WebGL disiapkan setelah halaman tampil (scene SVG sudah terlihat lebih dulu, jadi first paint tetap cepat)
+  (window.requestIdleCallback || function (f) { setTimeout(f, 200); })(function () {
+    try { GL = makeGL(); } catch (e) { GL = null; }
+    if (GL) GL.init().then(function (ok) { if (ok) enableGL(); else fallback(); }, fallback);
+  });
+  // 3 burung melintas dari kanan ke kiri (saat load & sebelum tiap pergantian suasana)
+  function fly() {
+    var id = ++flights;
+    show(flock, true);
+    Promise.all(birds.map(function (b, k) {
+      var dx = +b.dataset.dx, dy = +b.dataset.dy, wv = +b.dataset.wave, f = [];
+      for (var i = 0; i <= 8; i++) {                // lintasan sedikit menurun + naik-turun pelan
+        var t = i / 8;
+        f.push({ transform: 'translate(' + (dx * t).toFixed(1) + '%,' + (dy * t - wv * Math.sin(t * Math.PI * 2)).toFixed(1) + '%)' });
+      }
+      b.style.transform = '';
+      return anim(b, f, { duration: FLY * (1 + k * .06), delay: k * 140, easing: 'linear', fill: 'both' });
+    })).then(function () { if (id === flights) show(flock, false); });
+  }
+
+  (function loop() {
+    fly();
+    // saat malam diam, bulan tetap bergerak pelan di busurnya (lanjut ke fase tenggelam tanpa jeda)
+    if (cur === 0) anim(moon, [{ transform: arc(0) }, { transform: arc(DRIFT) }], { duration: HOLD, easing: 'linear' });
+    wait(HOLD).then(step).then(loop);
+  })();
+})();
+</script>
+</body>
+</html>

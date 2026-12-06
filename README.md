@@ -1,5 +1,12 @@
 # Day Cycle Background
 
+> **Versi terbaru:** hero berisi ilustrasi ruang kerja interaktif di kiri dan jendela (tanpa tirai) di kanan.
+> Arahkan kursor ke **poster, komputer, handphone, atau gantungan kunci** untuk melihat tooltip; klik untuk membuka pop-up.
+> Tooltip dan isi pop-up masih teks dummy (menyusul). Warna semua objek mengikuti warna tembok di setiap suasana,
+> dan layar monitor serta HP memancarkan cahaya lembut di sore dan malam hari.
+>
+> Isi dummy pop-up diatur di objek `POP` dalam `<script>` `index.html`; teks tooltip ada di elemen `.dk-tip`.
+
 Background hero animasi **malam → pagi → siang → sore → malam**, dari 4 gambar ilustrasi jendela (sudah di-flip horizontal).
 
 | File | Isi |
