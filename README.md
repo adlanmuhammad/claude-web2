@@ -5,6 +5,7 @@
 > Tooltip dan isi pop-up masih teks dummy (menyusul). Warna semua objek mengikuti warna tembok di setiap suasana,
 > dan layar monitor serta HP memancarkan cahaya lembut di sore dan malam hari.
 >
+> Halaman ini single page: hanya hero above the fold (tanpa section kedua, tanpa scroll).
 > Isi dummy pop-up diatur di objek `POP` dalam `<script>` `index.html`; teks tooltip ada di elemen `.dk-tip`.
 
 Background hero animasi **malam → pagi → siang → sore → malam**, dari 4 gambar ilustrasi jendela (sudah di-flip horizontal).

@@ -7,7 +7,7 @@
 <title>Day Cycle Background</title>
 <style>
 *,*::before,*::after{box-sizing:border-box}
-html,body{margin:0}
+html,body{margin:0;height:100%;overflow:hidden}   /* single page: hanya area above the fold */
 body{background:#0f1430;color:#eef1ff;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 
 /* =====================================================================
@@ -147,6 +147,7 @@ body{background:#0f1430;color:#eef1ff;font:16px/1.6 system-ui,-apple-system,"Seg
 .dk-hl{display:none;pointer-events:none}
 .dk[data-hover="poster"] .dk-hl[data-k="poster"],.dk[data-hover="komputer"] .dk-hl[data-k="komputer"],
 .dk[data-hover="hp"] .dk-hl[data-k="hp"],.dk[data-hover="gantungan"] .dk-hl[data-k="gantungan"]{display:inline}
+.dk-hot[data-k="komputer"]{border-radius:3% / 4.5%}.dk-hot[data-k="hp"]{border-radius:12% / 7%}
 .dk-hot{position:absolute;z-index:2;margin:0;padding:0;border:0;background:none;cursor:pointer;border-radius:6px;-webkit-tap-highlight-color:transparent}
 .dk-hot:focus-visible{outline:2px solid #ffe9a6;outline-offset:4px}
 .dk-tip{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translate(-50%,4px);white-space:nowrap;padding:.5rem .8rem;border-radius:.6rem;
@@ -170,9 +171,7 @@ body{background:#0f1430;color:#eef1ff;font:16px/1.6 system-ui,-apple-system,"Seg
 .dc-version{position:absolute;z-index:2;left:16px;bottom:max(10px,env(safe-area-inset-bottom));margin:0;font-size:.72rem;letter-spacing:.03em;color:#c9cdee;opacity:.7}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 @media (prefers-reduced-motion:reduce){.dk-tip,.dk-pop[open]{transition:none;animation:none}}
-.next{padding:4rem clamp(1.5rem,6vw,6rem);max-width:48rem}
-.next h2{margin-top:0}
-.next p{color:#b8c0e6}
+
 </style>
 </head>
 <body>
@@ -210,14 +209,11 @@ body{background:#0f1430;color:#eef1ff;font:16px/1.6 system-ui,-apple-system,"Seg
     <h2 id="dk-pop-title" data-pop="title"></h2>
     <p data-pop="body"></p>
     <p data-pop="body2"></p>
-    <a class="btn" href="#lanjut" data-pop="cta">Lihat detail</a>
+    <a class="btn" href="#" data-pop="cta">Lihat detail</a>
   </dialog>
 </section>
 
-<section class="next" id="lanjut">
-  <h2>Konten berikutnya</h2>
-  <p>Background di atas hanya menempati satu layar penuh (above the fold) di semua perangkat. Animasinya otomatis berhenti saat area ini di-scroll keluar layar atau tab tidak aktif, jadi tidak membebani CPU/GPU.</p>
-</section>
+
 
 <script>
 /* Day-cycle orchestrator (~2 KB). Tanpa JS: scene malam tampil statis. */
