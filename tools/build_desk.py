@@ -39,7 +39,7 @@ pins = ''.join(f'M{cx-12} {cy}a12 12 0 1 0 24 0a12 12 0 1 0-24 0Z' for cx in (98
 SHAPE = {"poster": rr(98, 11, 577.2, 252, 2) + pins,                    # seluruh papan poster, pin dikecualikan
          "komputer": rr(317.7, 395, 276.7, 183.2, 19.2) + 'M419.2 578.2H492.9V618H419.2Z',   # badan + leher, berhenti sebelum keyboard
          "hp": rr(625.9, 502.7, 61.9, 108, 8)}                          # hanya badan HP, tanpa holder
-hl = ''.join(f'<g class="dk-hl" data-k="{k}"><path fill-rule="evenodd" d="{d}" fill="#fff4e0" fill-opacity=".12" stroke="#ffe7c2" stroke-width="2" filter="url(#dkGlow)"/></g>' for k, d in SHAPE.items())
+hl = ''.join(f'<g class="dk-hl" data-k="{k}"><path fill-rule="evenodd" d="{d}" fill="#fff4e0" fill-opacity=".16" filter="url(#dkGlow)"/></g>' for k, d in SHAPE.items())
 hl += '<g class="dk-hl" data-k="gantungan" filter="url(#dkGlow)"><g clip-path="url(#dkC_gantungan)"><use href="#dkArt"/></g></g>'
 R.update({"poster": [98, 11, 675, 263], "komputer": [317, 395, 595, 618], "hp": [625, 502, 688, 611]})
 # 4) siluet untuk lapisan cahaya (mask)
